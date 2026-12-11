@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.murrudev.yatzy",
+    "sha256_cert_fingerprints": [
+      "4C:EE:C2:63:14:44:A4:10:DA:A0:84:FD:1B:6F:AE:6A:93:9B:7C:76:4D:F9:56:76:0A:DD:E8:CF:B3:67:1D:21"
+    ]
+  }
+}]
