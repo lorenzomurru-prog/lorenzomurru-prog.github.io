@@ -7555,7 +7555,7 @@ function disegnaOverworld(){
     ctx.drawImage(telaMaiale(), sx, sy + 1);
   });
   (R ? [] : (M.vaganti || [])).forEach(v => {
-    attori.push({ y: v.y, mostro: v.specie || "sirbon",
+    attori.push({ y: v.y, mostro: v.specie || "sirbon", verso: versoVagante(v),
                   sx: Math.round(v.x * TS - camX) + 2, sy: Math.round(v.y * TS - camY) + 3 });
   });
   const guida = (R || G.trattore) ? null : G.party[0];
@@ -7640,7 +7640,7 @@ function disegnaOverworld(){
         }
       }
       /* 48 diviso 3 fa 16 esatti: il seguito si vede meglio */
-      { const sc = scheda(a.mostro), im = sc && bestiaAI(sc) ? spriteCreatura(sc, 2) : spriteCreatura(sc, 4 / 3);
+      { const sc = scheda(a.mostro), im = sc && bestiaAI(sc) ? (a.mostro === "grodde" ? spriteCreatura(sc, 2) : spriteMappa(sc)) : spriteCreatura(sc, 4 / 3);
         if (im.width >= 24 && a.mostro === "grodde") ctx.drawImage(im, a.sx - 6, a.sy + 13 - im.height);
         else if (im.width >= 24) disegnaCompagno(a, im);
         else ctx.drawImage(im, a.sx - 2, a.sy - 3); }
@@ -8188,7 +8188,7 @@ function disegnaTitolo(){
   if (G.titoloFase === "press"){
     px(ctx, 80, 108, 80, 14, "rgba(20,17,14,.65)");
     if (Math.floor(G.tempo / 30) % 2 === 0) scrivi("PREMI START", 88, 112, "#ffffff");
-    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v63", 4, 148, "#ffffff");
+    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v64", 4, 148, "#ffffff");
     return;
   }
   const voci = esisteSalvataggio() ? ["CONTINUA", "NUOVA PARTITA"] : ["NUOVA PARTITA"];
@@ -10649,6 +10649,50 @@ disegnaIsola = function(){
   finestra(3, vista.height - 22, vista.width - 6, 19);
   scrivi("Sei a: " + M.nome, 10, vista.height - 17);
 };
+
+/* ---- bestie sulla mappa a 32 pixel, come i Pokemon che ti seguono su HeartGold: meta' esatta del disegno da 64,
+        riducendo ogni blocco 2x2 senza perdere contorni e occhi ---- */
+const SPRITE_MAPPA = {};
+function spriteMappa(c){
+  if (SPRITE_MAPPA[c.id]) return SPRITE_MAPPA[c.id];
+  const im = bestiaAI(c); if (!im) return spriteCreatura(c, 2);
+  const N = im.naturalWidth, [src, gs] = nuovaTela(N, N); gs.drawImage(im, 0, 0);
+  const d = gs.getImageData(0, 0, N, N).data, M2 = N >> 1;
+  const grande = !!c.grande, lato = grande ? 40 : M2;
+  const [t, g] = nuovaTela(M2, M2), out = g.createImageData(M2, M2), o = out.data;
+  const lum = i => d[i] * 0.3 + d[i+1] * 0.59 + d[i+2] * 0.11;
+  for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++){
+    const px4 = [[0,0],[1,0],[0,1],[1,1]].map(([a, b]) => ((y * 2 + b) * N + x * 2 + a) * 4).filter(i => d[i + 3] > 120);
+    if (px4.length < 2) continue;
+    let scelto = px4[0];
+    const scuri = px4.filter(i => lum(i) < 55);
+    if (scuri.length) scelto = scuri[0];                                  /* contorni e pupille vincono sempre */
+    else {
+      /* il colore piu' vicino alla media del blocco: niente sfumature nuove, solo colori gia' disegnati */
+      const m = [0, 1, 2].map(k => px4.reduce((s, i) => s + d[i + k], 0) / px4.length);
+      let best = 1e9; px4.forEach(i => { const e = (d[i] - m[0]) ** 2 + (d[i+1] - m[1]) ** 2 + (d[i+2] - m[2]) ** 2; if (e < best){ best = e; scelto = i; } });
+    }
+    const q = (y * M2 + x) * 4; o[q] = d[scelto]; o[q+1] = d[scelto+1]; o[q+2] = d[scelto+2]; o[q+3] = 255;
+  }
+  g.putImageData(out, 0, 0);
+  let fin = t;
+  if (grande){ const [t2, g2] = nuovaTela(lato, lato); g2.imageSmoothingEnabled = false; g2.drawImage(src, 0, 0, N, N, 0, 0, lato, lato); fin = t2; }
+  SPRITE_MAPPA[c.id] = fin;
+  return fin;
+}
+/* ogni bestia in giro guarda dove va, invece di copiare il verso della tua */
+function versoVagante(v){
+  if (v._vx === undefined) v._vx = v.x;
+  if (v.x > v._vx) v.verso = -1; else if (v.x < v._vx) v.verso = 1;
+  v._vx = v.x;
+  return v.verso || (hash(v.x * 3, v.y * 5) > 0.5 ? 1 : -1);
+}
+{ const dcPrima = disegnaCompagno;
+  disegnaCompagno = function(a, im){
+    if (a.compagno || a.verso === undefined) return dcPrima(a, im);
+    const salva = COMPAGNO_VERSO; COMPAGNO_VERSO = a.verso; dcPrima(a, im); COMPAGNO_VERSO = salva;
+  };
+}
 
 let LEPPA_PNG = null;
 function caricaLeppa(){

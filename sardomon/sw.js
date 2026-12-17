@@ -1,5 +1,5 @@
 /* Sardomon: il gioco resta sul telefono e parte anche senza rete */
-const VERSIONE = "sardomon-v63";
+const VERSIONE = "sardomon-v64";
 const FILE = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSIONE).then(c => c.addAll(FILE))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
