@@ -3696,11 +3696,11 @@ function troppoLontano(){
 /* in arena il campo e' una scacchiera a se': le caselle sono grandi
    e disegnate al centro dello schermo */
 const CELLA_W = 30, CELLA_H = 24;
-function altezzaCella(){ return R && R.gh > 3 ? 18 : 24; }
+function altezzaCella(){ return R && R.nuova ? 16 : R && R.gh > 3 ? 18 : 24; }
 function arenaCella(gx, gy){
   /* con quattro file le caselle si stringono e il campo sale, cosi' non
      finisce sotto al riquadro dei messaggi */
-  const ch = altezzaCella(), centro = R.gh > 3 ? 80 : 82;
+  const ch = altezzaCella(), centro = R.nuova ? 88 : R.gh > 3 ? 80 : 82;
   const x0 = 120 - (R.gw - 1) / 2 * CELLA_W, y0 = centro - (R.gh - 1) / 2 * ch;
   return [x0 + gx * CELLA_W, y0 + gy * ch];
 }
@@ -4292,7 +4292,8 @@ function disegnaArena(){
       px(ctx, x - CELLA_W / 2 + 1, y - ch / 2 + 1, CELLA_W - 2, 1, "#4a3d2e");
     }
   ctx.globalAlpha = 1;
-  (R.ostacoli || []).forEach(o => {
+  if (R.nuova) rnDisegnaMobili();
+  (R.nuova ? [] : (R.ostacoli || [])).forEach(o => {
     const [x, y] = arenaCella(o[0], o[1]);
     px(ctx, x - 11, y - 9, 22, 18, "#6b5030");
     px(ctx, x - 9, y - 7, 18, 14, "#8a6a42");
@@ -4500,7 +4501,8 @@ function disegnaRissa(camX, camY){
   finestra(4, vista.height - 38, vista.width - 8, 34);
   scrivi(R.msg, 12, vista.height - 32);
   if (R.msg2) scrivi(R.msg2, 12, vista.height - 22, "#8a3b2f");
-  scrivi("frecce: 1o giri, 2o ti muovi   colpisci davanti a te", 12, vista.height - 12, "#486888");
+  if (R.nuova) rnRigaComandi();
+  else scrivi("frecce: 1o giri, 2o ti muovi   colpisci davanti a te", 12, vista.height - 12, "#486888");
 }
 /* ===== MURRA =====
    Tiri un numero con la mano e chiami la somma. Chi indovina la somma
@@ -6960,14 +6962,14 @@ document.addEventListener("keydown", e => {
   const m = TASTI[e.key];
   if (m){ e.preventDefault(); if (!e.repeat) premi(m); else tastoTenuto = m; return; }
   if (e.repeat) return;
-  if (e.key === "z" || e.key === "Z" || e.key === "Enter"){ e.preventDefault(); premiA(); }
+  if (e.key === "z" || e.key === "Z" || e.key === "Enter"){ e.preventDefault(); if (R && R.nuova && e.key !== "Enter" && !D) return; premiA(); }
   if (e.key === "x" || e.key === "X" || e.key === "Backspace"){ e.preventDefault(); premiB(); }
   if (e.key === " ") { e.preventDefault(); premiStart(); }
   if (e.key === "Shift") premiSelect();
   if (e.key === "c" || e.key === "C") premiC();
   if (e.key === "v" || e.key === "V") premiL();
 });
-document.addEventListener("keyup", e => { const m = TASTI[e.key]; if (m) rilascia(m); });
+document.addEventListener("keyup", e => { const m = TASTI[e.key]; if (m) rilascia(m); if ((e.key === "z" || e.key === "Z") && R && R.nuova && !D) premiA(); });
 
 ["su","giu","sx","dx"].forEach(d => {
   const b = document.getElementById(d);
@@ -8194,7 +8196,7 @@ function disegnaTitolo(){
   if (G.titoloFase === "press"){
     px(ctx, 80, 108, 80, 14, "rgba(20,17,14,.65)");
     if (Math.floor(G.tempo / 30) % 2 === 0) scrivi("PREMI START", 88, 112, "#ffffff");
-    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v65", 4, 148, "#ffffff");
+    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v66", 4, 148, "#ffffff");
     return;
   }
   const voci = esisteSalvataggio() ? ["CONTINUA", "NUOVA PARTITA"] : ["NUOVA PARTITA"];
@@ -10810,7 +10812,7 @@ function disegnaArmi(){
   });
 }
 function disegnaArmaInMano(){
-  if (!R || R.intro > 0) return;
+  if (!R || R.intro > 0 || R.nuova) return;
   const a = armaInMano(), t = "IN MANO: " + NOME_ARMA[a].toUpperCase(), w = t.length * 5 + 10;
   px(ctx, 4, 40, w, 11, "rgba(20,24,30,0.75)");
   scrivi(t, 9, 42, a === "fucile" ? "#f2c230" : a === "leppa" ? "#8fd0f0" : "#f0e8d8");
@@ -10852,6 +10854,496 @@ function disegnaArmaInMano(){
     return t;
   };
 }
+
+/* ===================================================================
+   RISSA NUOVA (prova al Bar de Nugoro)
+   arena 6x4 con tavoli, sedie e barili; parata perfetta e contrattacco;
+   colpo caricato tenendo A; fiato che si consuma davvero; nemici con un
+   carattere (normale, grosso, lanciatore); il cugino che entra (2 contro 1)
+   e l'amico che ti aiuta; pubblico che tifa e passa una bottiglia;
+   il barista che vi butta fuori; la nomea.
+   =================================================================== */
+const RN_MAPPE = { barnuoro: true };
+const RN_TIPI = {
+  normale:    { vita:21, colpo:6, forte:9, nome:"normale" },
+  grosso:     { vita:36, colpo:11, forte:14, nome:"grosso" },
+  lanciatore: { vita:18, colpo:3, forte:5, bottiglie:7, nome:"lanciatore" }
+};
+const RN_GIRI_BARISTA = 22;
+const NOMEA_TITOLI = [[0, "Nessuno"], [3, "Unu de bidda"], [8, "Su Mazzolu"], [15, "Su Re de su Tzilleri"]];
+function titoloNomea(n){ let t = NOMEA_TITOLI[0][1]; NOMEA_TITOLI.forEach(([s, x]) => { if (n >= s) t = x; }); return t; }
+let A_GIU_T = 0;
+
+function rnOggetti(){
+  return [
+    { x:2, y:1, tipo:"tavolo", vita:2 }, { x:3, y:2, tipo:"tavolo", vita:2 },
+    { x:1, y:3, tipo:"sedia", vita:1 },  { x:4, y:0, tipo:"barile", vita:3 }
+  ];
+}
+function rnSyncOstacoli(){ R.ostacoli = R.oggetti.map(o => [o.x, o.y]); }
+function rnOggetto(x, y){ return R.oggetti.find(o => o.x === x && o.y === y); }
+function rnOccupata(x, y, salvo){
+  if (x < 0 || y < 0 || x >= R.gw || y >= R.gh) return true;
+  if (rnOggetto(x, y)) return true;
+  if (salvo !== "io" && R.px === x && R.py === y) return true;
+  if (salvo !== "lui" && R.suo > 0 && R.ex === x && R.ey === y) return true;
+  if (salvo !== "e2" && R.e2 && R.e2.x === x && R.e2.y === y) return true;
+  return false;
+}
+/* linea retta libera fra due caselle: niente oggetti e nessuno in mezzo */
+function rnLinea(x0, y0, x1, y1){
+  if (x0 !== x1 && y0 !== y1) return false;
+  const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+  let x = x0 + dx, y = y0 + dy;
+  while (x !== x1 || y !== y1){
+    if (rnOggetto(x, y)) return false;
+    if (R.e2 && R.e2.x === x && R.e2.y === y) return false;
+    if (R.ex === x && R.ey === y && R.suo > 0) return false;
+    if (R.px === x && R.py === y) return false;
+    x += dx; y += dy;
+  }
+  return true;
+}
+function rnVicino(ax, ay, bx, by){ return Math.abs(ax - bx) + Math.abs(ay - by) === 1; }
+
+function avviaRissaNuova(p){
+  const tipo = p.rissaTipo || "normale", T = RN_TIPI[tipo];
+  R = { p, capo:false, nuova:true, tipoNem:tipo, arena:true, entrata:26, intro:150,
+        gw:6, gh:4, oggetti:rnOggetti(), ostacoli:[], bomba:null,
+        px:0, py:1, ex:5, ey:2, dir:"dx",
+        tuo:30, tuoMax:30, suo:T.vita, suoMax:T.vita,
+        fiato:6, fiatoMax:6, bottiglie:T.bottiglie || 0,
+        leppaInMano:!!G.flag.leppa, leppaX:-1, leppaY:-1, coltelliSuoi:0,
+        colpiFucile:G.flag.fucile ? Math.min(2, G.flag.cartucce || 0) : 0,
+        paroUsato:false, paroSuoUsato:false, paroPrima:false,
+        stordito:0, lento:0, turno:1, e2:null, amico:null, cuginoArrivato:false,
+        bottigliaTerra:null, bottigliaInMano:false, bottiglieRegalate:0,
+        tifo:0, tifoTesto:"", schegge:[], numeriE2:[], perfette:0, caricatiOk:0, presi:0,
+        pelle:0, bloccato:0, rinculo:0, rinculoMio:0, proiettile:null, combo:0,
+        msg:p.nome + (tipo === "grosso" ? " si alza piano. E' enorme." : tipo === "lanciatore" ? " afferra una bottiglia!" : " si tira su le maniche!"),
+        msg2:"", t:0, flash:0, scossa:0, numeri:[], animMx:0, animMy:0, animNx:0, animNy:0, schivata:0,
+        effMio:null, effSuo:null, lampo:0, lampoMio:0, scudo:0 };
+  rnSyncOstacoli();
+  R.prossima = rnScelta("lui");
+  playSfx("critico");
+}
+{ const avPrima = avviaRissa;
+  avviaRissa = function(p){
+    if (p && !p.capo && !p.finale && RN_MAPPE[G.mappa]) return avviaRissaNuova(p);
+    return avPrima.apply(this, arguments);
+  };
+}
+
+/* ---- cosa fa il nemico (o il cugino) al prossimo giro ---- */
+function rnScelta(chi){
+  const io = chi === "lui" ? { x:R.ex, y:R.ey, tipo:R.tipoNem, bott:R.bottiglie } : { x:R.e2.x, y:R.e2.y, tipo:"lanciatore", bott:R.e2.bottiglie };
+  if (chi === "lui" && R.stordito > 0) return { tipo:"stordito" };
+  if (chi === "e2" && R.e2.stordito > 0) return { tipo:"stordito" };
+  const vic = rnVicino(io.x, io.y, R.px, R.py), r = Math.random();
+  const verso = (tx, ty) => { const dx = Math.sign(tx - io.x), dy = Math.sign(ty - io.y);
+    const opz = []; if (dx) opz.push([dx, 0]); if (dy) opz.push([0, dy]);
+    const ok = opz.filter(([a, b]) => !rnOccupata(io.x + a, io.y + b, chi) || (io.tipo === "grosso" && rnOggetto(io.x + a, io.y + b)));
+    const s = ok[Math.floor(Math.random() * ok.length)] || opz[0] || [0, 0];
+    return { tipo:"muovi", dx:s[0], dy:s[1] }; };
+  if (io.tipo === "lanciatore"){
+    if (vic){
+      /* da vicino scappa, o al massimo una spinta */
+      if (r < 0.4) return { tipo:"colpo" };
+      const fuga = [[1,0],[-1,0],[0,1],[0,-1]].filter(([a, b]) => !rnOccupata(io.x + a, io.y + b, chi) &&
+                    Math.abs(io.x + a - R.px) + Math.abs(io.y + b - R.py) > 1);
+      if (fuga.length){ const f = fuga[Math.floor(Math.random() * fuga.length)]; return { tipo:"muovi", dx:f[0], dy:f[1] }; }
+      return { tipo:"colpo" };
+    }
+    if (io.bott > 0 && rnLinea(io.x, io.y, R.px, R.py) && r < 0.8) return { tipo:"coltello", bottiglia:true };
+    /* si mette in fila con te: stessa riga o stessa colonna */
+    const mete = [[io.x, R.py], [R.px, io.y]].filter(([x, y]) => !(x === R.px && y === R.py));
+    const m = mete[Math.floor(Math.random() * mete.length)];
+    if (!m || io.bott <= 0) return verso(R.px, R.py);
+    return verso(m[0], m[1]);
+  }
+  if (io.tipo === "grosso"){
+    if (R.lento > 0) return { tipo:"fermo" };              /* il grosso si muove un giro si' e uno no */
+    if (vic) return r < 0.4 ? { tipo:"colpo", spazzata:true } : r < 0.85 ? { tipo:"colpo" } : { tipo:"fermo" };
+    return verso(R.px, R.py);
+  }
+  /* normale */
+  if (vic){
+    if (r < 0.58) return { tipo:"colpo" };
+    if (r < 0.82) return { tipo:"paro" };
+    const lat = [[0,1],[0,-1],[1,0],[-1,0]].filter(([a, b]) => !rnOccupata(io.x + a, io.y + b, chi));
+    const l = lat[Math.floor(Math.random() * lat.length)] || [0, 0];
+    return { tipo:"muovi", dx:l[0], dy:l[1] };
+  }
+  return verso(R.px, R.py);
+}
+
+/* ---- il giro: prima tutti si muovono, poi si colpisce sulle posizioni nuove ---- */
+function rnDanno(chi, d, testo, colore){
+  if (chi === "io"){
+    R.tuo = Math.max(0, R.tuo - d); R.presi += d;
+    R.rinculoMio = 12; R.animMio = { tipo:"colpito", t:20 }; R.stop = Math.max(R.stop || 0, 6); R.combo = 0;
+    effetto("onda", G.x, G.y, false, d >= 8 ? 1 : 0);
+    numero("-" + d, G.x, G.y, "#ff8a6a", false);
+  } else if (chi === "lui"){
+    R.suo = Math.max(0, R.suo - d);
+    R.rinculo = 12; R.animSuo = { tipo:"colpito", t:20 }; R.stop = Math.max(R.stop || 0, d >= 10 ? 11 : 6);
+    effetto(d >= 10 ? "taglio" : "onda", R.p.x, R.p.y, true, d >= 10 ? 1 : 0);
+    numero("-" + d, R.p.x, R.p.y, colore || "#ffffff", true);
+  } else if (chi === "e2" && R.e2){
+    R.e2.vita = Math.max(0, R.e2.vita - d); R.e2.colpito = 18;
+    R.numeriE2.push({ v:"-" + d, t:0, x:R.e2.x, y:R.e2.y });
+    R.scossa = Math.max(R.scossa, 10);
+  }
+  playSfx("colpo");
+}
+function rnRompi(o, perche){
+  o.vita--;
+  for (let i = 0; i < 6; i++) R.schegge.push({ x:o.x, y:o.y, vx:(Math.random() - 0.5) * 3, vy:-Math.random() * 2.5, t:0, col:o.tipo === "barile" ? "#6b4a2a" : "#a8703f" });
+  if (o.vita <= 0){ R.oggetti = R.oggetti.filter(q => q !== o); rnSyncOstacoli(); return true; }
+  return false;
+}
+function rnTifo(testo){ R.tifo = 50; R.tifoTesto = testo; }
+function rnRegalaBottiglia(){
+  if (R.bottiglieRegalate >= 2 || R.bottigliaTerra || R.bottigliaInMano || Math.random() > 0.45) return "";
+  const libere = [[1,0],[-1,0],[0,1],[0,-1]].map(([a, b]) => [R.px + a, R.py + b]).filter(([x, y]) => !rnOccupata(x, y));
+  if (!libere.length) return "";
+  const c = libere[Math.floor(Math.random() * libere.length)];
+  R.bottigliaTerra = { x:c[0], y:c[1] }; R.bottiglieRegalate++;
+  R.tifo = 60; R.tifoTesto = "TIENI!";
+  return "";
+}
+
+function azioneNuova(mia){
+  if (!R || R.intro > 0 || R.ko > 0) return;
+  /* il fiato: senza non si attacca */
+  const costi = { colpo:1, leppa:2, caricato:3, onda:3, fucile:1, bottiglia:0 };
+  if (mia.tipo === "coltello") mia = { tipo:"leppa" };
+  const c = (costi[mia.tipo] || 0) + (mia.tipo === "caricato" && mia.arma === "leppa" ? 1 : 0);
+  if (c > R.fiato){ R.msg = "Sei senza fiato! Para o spostati per riprenderlo."; R.msg2 = ""; R.t = 0; playSfx("errore"); return; }
+  R.fiato -= c;
+  let mioT = "", suoT = "", e2T = "", extra = "";
+  const sua = R.prossima || { tipo:"fermo" };
+  const sua2 = R.e2 ? (R.e2.prossima || { tipo:"fermo" }) : null;
+  const scoperto = mia.tipo === "caricato";
+  const paro = mia.tipo === "paro" && !R.paroPrima;           /* due parate di fila non riescono */
+  if (mia.tipo === "paro" && R.paroPrima) mioT = "Alzi la guardia, ma sei ancora scomposto.";
+
+  /* 1. movimenti */
+  if (mia.tipo === "muovi"){
+    R.dir = versoDi(mia.dx, mia.dy);
+    const nx = R.px + mia.dx, ny = R.py + mia.dy;
+    if (!rnOccupata(nx, ny, "io")){ R.px = nx; R.py = ny; mioT = "Ti sposti."; }
+    else mioT = rnOggetto(nx, ny) ? "C'e' un " + rnOggetto(nx, ny).tipo + " in mezzo." : "Di la' non ci passi.";
+    R.fiato = Math.min(R.fiatoMax, R.fiato + 1);
+  }
+  if (mia.tipo === "paro"){ if (!mioT) mioT = "Alzi la guardia."; R.fiato = Math.min(R.fiatoMax, R.fiato + 1); R.scudo = 18; }
+  if (sua.tipo === "muovi"){
+    const nx = R.ex + sua.dx, ny = R.ey + sua.dy, o = rnOggetto(nx, ny);
+    if (o && R.tipoNem === "grosso"){ rnRompi(o); rnRompi(o); R.scossa = 12; suoT = R.p.nome + " sfonda il " + o.tipo + "!"; playSfx("critico"); }
+    else if (!rnOccupata(nx, ny, "lui")){ R.ex = nx; R.ey = ny; suoT = R.p.nome + " si avvicina."; }
+    else suoT = R.p.nome + " resta dov'e'.";
+  }
+  if (sua2 && sua2.tipo === "muovi"){
+    const nx = R.e2.x + sua2.dx, ny = R.e2.y + sua2.dy;
+    if (!rnOccupata(nx, ny, "e2")){ R.e2.x = nx; R.e2.y = ny; }
+  }
+  if (R.tipoNem === "grosso") R.lento = (sua.tipo === "muovi" || sua.tipo === "colpo") ? 1 : 0;
+  /* bottiglia per terra: ci passi sopra e la prendi */
+  if (R.bottigliaTerra && R.bottigliaTerra.x === R.px && R.bottigliaTerra.y === R.py){
+    R.bottigliaTerra = null; R.bottigliaInMano = true; mioT = "Raccogli la bottiglia! (A per tirarla)"; playSfx("conferma");
+  }
+  if (sua.tipo === "paro") suoT = R.p.nome + " alza la guardia.";
+  if (sua.tipo === "stordito") suoT = R.p.nome + " e' ancora intontito.";
+  if (sua.tipo === "fermo" && R.tipoNem === "grosso") suoT = R.p.nome + " riprende fiato.";
+
+  /* 2. i tuoi colpi */
+  const [fx, fy] = DIR[R.dir];
+  const davantiXY = [R.px + fx, R.py + fy];
+  const bersaglioVicino = () => {
+    if (R.suo > 0 && R.ex === davantiXY[0] && R.ey === davantiXY[1]) return "lui";
+    if (R.e2 && R.e2.x === davantiXY[0] && R.e2.y === davantiXY[1]) return "e2";
+    return null;
+  };
+  const bersaglioLinea = () => {
+    let x = R.px + fx, y = R.py + fy;
+    while (x >= 0 && y >= 0 && x < R.gw && y < R.gh){
+      const o = rnOggetto(x, y); if (o) return { ogg:o };
+      if (R.suo > 0 && R.ex === x && R.ey === y) return { chi:"lui" };
+      if (R.e2 && R.e2.x === x && R.e2.y === y) return { chi:"e2" };
+      x += fx; y += fy;
+    }
+    return null;
+  };
+  let nemicoPara = sua.tipo === "paro";
+  if (["colpo", "leppa", "caricato"].includes(mia.tipo)){
+    R.animMio = { tipo:"pugno", t:16 }; R.armaMio = mia.tipo;
+    const arma = mia.arma || (mia.tipo === "leppa" ? "leppa" : "pugni");
+    const chi = bersaglioVicino();
+    const nome = mia.tipo === "caricato" ? "COLPO CARICATO!" : arma === "leppa" ? "Un colpo di leppa!" : "Tiri un pugno!";
+    if (!chi){
+      const o = rnOggetto(davantiXY[0], davantiXY[1]);
+      if (o && mia.tipo === "caricato"){ rnRompi(o); rnRompi(o); mioT = "Sfondi il " + o.tipo + "!"; R.scossa = 10; playSfx("colpo"); }
+      else { mioT = nome + " Ma colpisci l'aria."; playSfx("errore"); R.combo = 0; }
+    } else if (chi === "lui" && nemicoPara && mia.tipo !== "caricato"){
+      /* lui para e ti ribatte: martellare a testa bassa si paga */
+      rnDanno("io", 3); mioT = nome + " Lui para e ti ribatte!"; playSfx("cursore");
+    } else {
+      let d = arma === "leppa" ? (G.flag.leppaAffilata ? 9 : 6) : 5;
+      if (mia.tipo === "caricato") d = arma === "leppa" ? (G.flag.leppaAffilata ? 16 : 13) : 12;
+      if (chi === "lui" && nemicoPara && mia.tipo === "caricato"){ mioT = "Gli sfondi la guardia!"; nemicoPara = false; }
+      rnDanno(chi, d);
+      R.combo = (R.combo || 0) + 1; if (R.combo >= 2) R.comboT = 60;
+      mioT = (mioT ? mioT + " " : "") + nome;
+      if (mia.tipo === "caricato"){
+        R.caricatiOk++; R.flash = 8; R.scossa = 18;
+        /* la spinta: indietro di una casella, e se dietro c'e' un mobile si fa male */
+        const tx = chi === "lui" ? R.ex : R.e2.x, ty = chi === "lui" ? R.ey : R.e2.y;
+        const bx = tx + fx, by = ty + fy, o = rnOggetto(bx, by);
+        if (o){ rnRompi(o); rnDanno(chi, 3); mioT += " Lo sbatti contro il " + o.tipo + "!"; }
+        else if (!rnOccupata(bx, by, chi === "lui" ? "lui" : "e2")){ if (chi === "lui"){ R.ex = bx; R.ey = by; } else { R.e2.x = bx; R.e2.y = by; } mioT += " Vola indietro!"; }
+        rnTifo("UUUH!"); extra += rnRegalaBottiglia();
+      } else if (R.combo >= 3){ rnTifo("DAI! DAI!"); extra += rnRegalaBottiglia(); }
+    }
+  }
+  if (mia.tipo === "bottiglia" || mia.tipo === "onda" || mia.tipo === "fucile"){
+    R.animMio = { tipo:"pugno", t:16 }; R.armaMio = mia.tipo;
+    if (mia.tipo === "bottiglia") R.bottigliaInMano = false;
+    if (mia.tipo === "fucile"){ R.colpiFucile--; G.flag.cartucce = Math.max(0, (G.flag.cartucce || 0) - 1); R.flash = 5; playSfx("critico"); }
+    const nome = mia.tipo === "bottiglia" ? "Tiri la bottiglia!" : mia.tipo === "fucile" ? "BUM! La doppietta!" : "La bestia lancia l'onda!";
+    const b = bersaglioLinea();
+    if (!b){ mioT = nome + " Non prende nessuno."; playSfx("errore"); }
+    else if (b.ogg){ rnRompi(b.ogg); mioT = nome + " Si spacca sul " + b.ogg.tipo + "."; playSfx("colpo"); }
+    else {
+      const d = mia.tipo === "bottiglia" ? 7 : mia.tipo === "fucile" ? 14 : 10;
+      rnDanno(b.chi, d); mioT = nome;
+      if (mia.tipo === "onda"){ const be = G.party[0]; R.proiettile = { tipo: be && BASE[be.id] ? BASE[be.id].tipo : "Normale", t:0, dur:30 }; }
+    }
+  }
+
+  /* 3. i loro colpi, sulle posizioni nuove */
+  const subisci = (da, s, nomeChi, x, y, tipoNem) => {
+    if (!s || !(s.tipo === "colpo" || s.tipo === "coltello")) return "";
+    if (s.tipo === "coltello"){
+      if (da === "lui") R.bottiglie--; else R.e2.bottiglie--;
+      if (!rnLinea(x, y, R.px, R.py)){
+        /* la bottiglia si ferma sul primo mobile della linea */
+        return nomeChi + " tira una bottiglia, ma ti manca.";
+      }
+      if (paro){ R.perfette++; rnTifo("OLE'!"); extra += rnRegalaBottiglia(); return "PARATA PERFETTA! Respingi la bottiglia."; }
+      let d = 8; if (scoperto) d = Math.round(d * 1.3);
+      rnDanno("io", d); return nomeChi + " ti spacca una bottiglia addosso!";
+    }
+    if (!rnVicino(x, y, R.px, R.py)) return nomeChi + (s.spazzata ? " fa la spazzata, ma ti sei tolto." : " colpisce a vuoto.");
+    if (paro && s.spazzata){
+      /* la spazzata del grosso non si para: bisognava spostarsi */
+      let d = 10; if (scoperto) d = Math.round(d * 1.3);
+      rnDanno("io", d); R.scossa = 18;
+      return "SPAZZATA! Non si para: dovevi spostarti.";
+    }
+    if (paro){
+      R.perfette++; R.flash = 6;
+      const cd = 4;
+      rnDanno(da, cd, null, "#ffd24a");
+      if (da === "lui") R.stordito = 1; else R.e2.stordito = 1;
+      rnTifo("OLE'!"); extra += rnRegalaBottiglia();
+      return "PARATA PERFETTA! Lo ribatti e lo stordisci.";
+    }
+    const T = RN_TIPI[tipoNem];
+    let d = Math.random() < 0.25 ? T.forte : T.colpo;
+    if (scoperto) d = Math.round(d * 1.3);
+    rnDanno("io", d);
+    return nomeChi + (scoperto ? " ti prende mentre carichi!" : " ti prende in pieno.");
+  };
+  if (R.suo > 0){
+    const t = subisci("lui", sua.tipo === "paro" ? null : sua, R.p.nome, R.ex, R.ey, R.tipoNem);
+    if (t) suoT = t;
+  }
+  if (R.e2 && R.e2.vita > 0 && sua2){
+    const t = subisci("e2", sua2, "Cuginu", R.e2.x, R.e2.y, "lanciatore");
+    if (t) e2T = t;
+  }
+  if (sua.tipo === "stordito" && R.stordito > 0) R.stordito--;
+  if (sua2 && sua2.tipo === "stordito" && R.e2 && R.e2.stordito > 0) R.e2.stordito--;
+  R.paroPrima = mia.tipo === "paro";
+
+  /* 4. il cugino che entra, l'amico che arriva, il barista */
+  R.turno++;
+  if (R.e2 && R.e2.vita <= 0){ e2T = "Su cuginu scappa via!"; R.e2 = null; rnTifo("FORA!"); }
+  if (R.tipoNem === "normale" && !R.cuginoArrivato && R.turno === 4){
+    R.cuginoArrivato = true;
+    const porta = [[5,3],[5,0],[0,3],[0,0]].find(([x, y]) => !rnOccupata(x, y));
+    if (porta){
+      R.e2 = { x:porta[0], y:porta[1], vita:12, max:12, bottiglie:4, stordito:0, colpito:0, nome:"Su cuginu",
+               p:{ nome:"Su cuginu", col:["#3d6fae","#2b2b2b","#e8c9a0"] } };
+      e2T = "Entra SU CUGINU! Ora sono due!";
+      R.scossa = 10; playSfx("critico");
+      if ((G.flag.nomea || 0) >= 3) R.amico = { arriva:2 };
+    }
+  }
+  if (R.amico && R.e2){
+    R.amico.arriva--;
+    if (R.amico.arriva <= 0){ e2T = "Entra Bachis e si porta fuori su cuginu!"; R.e2 = null; R.amico = null; rnTifo("BACHIS!"); }
+  }
+  if (R.turno === RN_GIRI_BARISTA - 3){ R.tifo = 70; R.tifoTesto = "BARISTA!"; }
+
+  R.msg = mioT || "Aspetti."; R.msg2 = [suoT, e2T].filter(Boolean).join(" ") + extra; R.t = 0;
+  if (R.suo <= 0 && !R.koFine){
+    const g = rnNomea();
+    R.ko = 80; R.stop = 28; R.animSuo = { tipo:"colpito", t:80 }; R.flash = 12; R.scossa = 22; R.e2 = null;
+    playSfx("critico"); R.msg = "K.O.!"; R.msg2 = "Nomea +" + g + ": ora sei " + titoloNomea(G.flag.nomea) + "."; return;
+  }
+  if (R.tuo <= 0){ chiudiSeVinta(); return; }
+  if (R.turno >= RN_GIRI_BARISTA){
+    const q = R.p; R = null; q.giu = false;
+    playSfx("annulla");
+    parla(["Su barista: FORA! Tutti e due!", "Ti ritrovi sul marciapiede, con la camicia strappata.", "Nessuno ha vinto. Ma la gente ne parlera'."]);
+    return;
+  }
+  R.prossima = rnScelta("lui");
+  if (R.e2) R.e2.prossima = rnScelta("e2");
+}
+function rnNomea(){
+  let g = 1;
+  if (R.presi === 0) g++;
+  if (R.perfette > 0) g++;
+  if (R.caricatiOk > 0) g++;
+  if (R.cuginoArrivato) g++;
+  G.flag.nomea = (G.flag.nomea || 0) + g;
+  return g;
+}
+{ const arPrima = azioneRissa;
+  azioneRissa = function(mia){ if (R && R.nuova) return azioneNuova(mia); return arPrima.apply(this, arguments); };
+}
+/* A: tenuto premuto carica il colpo; se hai una bottiglia la tiri */
+{ const raPrima = rissaA;
+  rissaA = function(){
+    if (!R || !R.nuova) return raPrima.apply(this, arguments);
+    if (R.intro > 0 || R.ko > 0) return;
+    if (R.bottigliaInMano) return azioneRissa({ tipo:"bottiglia" });
+    const a = armaInMano(), durata = A_GIU_T ? performance.now() - A_GIU_T : 0; A_GIU_T = 0;
+    if (durata >= 450 && a !== "fucile") return azioneRissa({ tipo:"caricato", arma:a === "leppa" && R.leppaInMano ? "leppa" : "pugni" });
+    return raPrima.apply(this, arguments);
+  };
+}
+{
+  const bA = document.getElementById("btnA");
+  const giu = () => { A_GIU_T = performance.now(); };
+  bA.addEventListener("touchstart", giu, { passive:true }); bA.addEventListener("mousedown", giu);
+  document.addEventListener("keydown", e => { if ((e.key === "z" || e.key === "Z") && !e.repeat) giu(); });
+}
+
+/* ---- disegno: mobili, cugino, amico, pubblico, barra di carica ---- */
+function rnDisegnaMobili(){
+  /* il pavimento dell'arena: scuro e a scacchi netti, cosi' si vede dove si puo' stare */
+  const ch = altezzaCella(), [x0, y0] = arenaCella(0, 0);
+  px(ctx, x0 - CELLA_W / 2 - 3, y0 - ch / 2 - 3, R.gw * CELLA_W + 6, R.gh * ch + 6, "rgba(18,12,8,0.82)");
+  for (let c = 0; c < R.gw; c++) for (let r = 0; r < R.gh; r++){
+    const [x, y] = arenaCella(c, r);
+    px(ctx, x - CELLA_W / 2 + 1, y - ch / 2 + 1, CELLA_W - 2, ch - 2, (c + r) % 2 ? "#5a4030" : "#6e4e36");
+    px(ctx, x - CELLA_W / 2 + 1, y - ch / 2 + 1, CELLA_W - 2, 1, "#8a6646");
+  }
+  R.oggetti.forEach(o => {
+    const [x, y] = arenaCella(o.x, o.y);
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(x, y + 7, 12, 3, 0, 0, Math.PI * 2); ctx.fill();
+    if (o.tipo === "tavolo"){
+      px(ctx, x - 11, y - 8, 22, 9, "#4a3020"); px(ctx, x - 10, y - 8, 20, 7, "#a8703f"); px(ctx, x - 10, y - 8, 20, 1, "#c89058");
+      px(ctx, x - 9, y + 1, 2, 7, "#4a3020"); px(ctx, x + 7, y + 1, 2, 7, "#4a3020");
+      if (o.vita < 2) px(ctx, x - 2, y - 8, 1, 8, "#2a1a10");
+      px(ctx, x - 5, y - 12, 3, 4, "#2e7a3a"); px(ctx, x - 5, y - 13, 3, 1, "#c8c8c8");   /* una bottiglia sul tavolo */
+    } else if (o.tipo === "sedia"){
+      px(ctx, x - 6, y - 12, 2, 18, "#4a3020"); px(ctx, x - 6, y - 2, 12, 3, "#8a5a32"); px(ctx, x + 4, y + 1, 2, 6, "#4a3020");
+    } else {
+      px(ctx, x - 8, y - 12, 16, 19, "#4a3020"); px(ctx, x - 7, y - 11, 14, 17, "#7a5030");
+      px(ctx, x - 7, y - 8, 14, 2, "#3a3a40"); px(ctx, x - 7, y + 2, 14, 2, "#3a3a40");
+      for (let i = 0; i < 3 - o.vita; i++) px(ctx, x - 4 + i * 3, y - 6, 1, 6, "#2a1a10");
+    }
+  });
+  if (R.bottigliaTerra){
+    const [x, y] = arenaCella(R.bottigliaTerra.x, R.bottigliaTerra.y), su = Math.round(Math.sin(G.tempo / 8) * 1.5);
+    px(ctx, x - 2, y - 6 + su, 4, 9, "#2e7a3a"); px(ctx, x - 1, y - 9 + su, 2, 3, "#2e7a3a"); px(ctx, x - 1, y - 10 + su, 2, 1, "#e8e8e8");
+    px(ctx, x - 1, y - 4 + su, 1, 4, "#7ed28a");
+  }
+}
+function rnFoto(gx, gy, p, flip, colpito){
+  const [x, y] = arenaCella(gx, gy);
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(x, y + 9, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
+  const im = aspetto(p, true);
+  ctx.save();
+  if (colpito && Math.floor(G.tempo / 3) % 2) ctx.globalAlpha = 0.5;
+  if (im){ ctx.translate(x - 12, y - 18 + Math.round(Math.sin(G.tempo / 8))); ctx.scale(1.5, 1.5); ctx.drawImage(im, 0, 16 - im.height); }
+  else { ctx.translate(x - 10, y - 19); ctx.scale(1.25, 1.25); disegnaSprite(ctx, EROE.giu[0], palPersona(p.col), 0, 0, !!flip); }
+  ctx.restore();
+}
+function rnDisegnaSopra(){
+  if (!R || !R.nuova || !R.arena) return;
+  if (R.prossima && R.prossima.spazzata && !(R.intro > 0) && !(R.ko > 0)){
+    const [x, y] = arenaCella(R.ex, R.ey), su = Math.abs(Math.sin(G.tempo / 6)) * 2;
+    ctx.font = "bold 9px ui-monospace, monospace"; ctx.textAlign = "center";
+    ctx.fillStyle = "#2a0a08"; ctx.fillText("SPAZZATA!", x + 1, y - 45 - su + 1);
+    ctx.fillStyle = "#ffb03a"; ctx.fillText("SPAZZATA!", x, y - 45 - su); ctx.textAlign = "left";
+  }
+  /* il cugino, con la sua vita e il suo avviso */
+  if (R.e2){
+    const e = R.e2, s = e.prossima;
+    if (s && s.tipo === "coltello" && !(R.intro > 0)){
+      const a = 0.2 + 0.14 * Math.sin(G.tempo / 5), ch = altezzaCella();
+      for (let i = 0; i < R.gw; i++) for (let j = 0; j < R.gh; j++){
+        if ((i === e.x) === (j === e.y)) continue;
+        const [cx, cy] = arenaCella(i, j);
+        px(ctx, cx - CELLA_W / 2 + 3, cy - ch / 2 + 3, CELLA_W - 6, ch - 6, "rgba(255,150,30," + a.toFixed(2) + ")");
+      }
+    }
+    rnFoto(e.x, e.y, e.p, false, e.colpito > 0);
+    if (e.colpito > 0) e.colpito--;
+    const [x, y] = arenaCella(e.x, e.y);
+    px(ctx, x - 10, y - 30, 20, 4, "#1a1410"); px(ctx, x - 9, y - 29, Math.round(18 * e.vita / e.max), 2, "#e8a030");
+    if (s && (s.tipo === "coltello" || s.tipo === "colpo")){ ctx.font = "bold 11px ui-monospace, monospace"; ctx.fillStyle = "#ff9a2a"; ctx.fillText("!", x - 2, y - 34); }
+  }
+  R.numeriE2 = R.numeriE2.filter(n => n.t < 40);
+  R.numeriE2.forEach(n => { n.t++; const [x, y] = arenaCella(n.x, n.y);
+    ctx.font = "bold 11px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "#1a1210";
+    ctx.strokeText(n.v, x, y - 22 - n.t * 0.5); ctx.fillStyle = "#ffd24a"; ctx.fillText(n.v, x, y - 22 - n.t * 0.5); ctx.textAlign = "left"; });
+  /* le schegge dei mobili rotti */
+  R.schegge = R.schegge.filter(s => s.t < 30);
+  R.schegge.forEach(s => { s.t++; const [x, y] = arenaCella(s.x, s.y); px(ctx, Math.round(x + s.vx * s.t), Math.round(y - 4 + s.vy * s.t + 0.12 * s.t * s.t), 2, 2, s.col); });
+  /* il pubblico ai due lati: salta quando gli piace */
+  const sal = R.tifo > 0 ? Math.abs(Math.sin(G.tempo / 3)) * 3 : 0;
+  const testa = ["#e8c9a0", "#c89a78", "#f0d0b0"], maglia = ["#8a3b2f", "#3d6fae", "#4a7a3a", "#6b5a3a", "#5a3a6a", "#a8703f"];
+  for (let i = 0; i < 6; i++){
+    const lato = i < 3 ? 0 : 1, k = i % 3, x = lato ? 216 + k * 8 : 6 + k * 8, y = 60 + k * 18 + (k % 2) * 4 - (i % 2 ? sal : sal * 0.6);
+    px(ctx, x, y + 8, 10, 12, maglia[i]); px(ctx, x + 2, y, 6, 7, testa[i % 3]); px(ctx, x + 2, y, 6, 2, "#2a2018");
+    if (R.tifo > 0 && i % 2 === 0){ px(ctx, x - 1, y + 2 - sal, 2, 7, testa[i % 3]); }
+  }
+  if (R.tifo > 0){
+    R.tifo--;
+    ctx.font = "bold 9px ui-monospace, monospace"; ctx.textAlign = "center";
+    [[18, 52], [222, 52]].forEach(([x, y]) => { ctx.fillStyle = "#1a1410"; ctx.fillText(R.tifoTesto, x + 1, y + 1); ctx.fillStyle = "#ffd24a"; ctx.fillText(R.tifoTesto, x, y); });
+    ctx.textAlign = "left";
+  }
+  /* la barra di carica sopra di te mentre tieni premuto A */
+  if (A_GIU_T && tenutoA && !(R.ko > 0) && !(R.intro > 0)){
+    const f = Math.min(1, (performance.now() - A_GIU_T) / 450), [x, y] = arenaCella(R.px, R.py), pieno = f >= 1;
+    px(ctx, x - 12, y - 34, 24, 5, "#1a1410"); px(ctx, x - 11, y - 33, Math.round(22 * f), 3, pieno ? (Math.floor(G.tempo / 4) % 2 ? "#ffffff" : "#ffd24a") : "#e8a030");
+    if (pieno){ ctx.font = "bold 8px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.fillStyle = "#ffd24a"; ctx.fillText("CARICO!", x, y - 37); ctx.textAlign = "left"; }
+  }
+}
+function rnRigaComandi(){
+  const rest = Math.max(0, RN_GIRI_BARISTA - R.turno);
+  const arma = R.bottigliaInMano ? "BOTTIGLIA" : NOME_ARMA[armaInMano()].toUpperCase();
+  scrivi("A " + arma + " (tieni:carica)  B para", 12, vista.height - 12, R.bottigliaInMano ? "#3a8a4a" : "#486888");
+  scrivi("BARISTA " + rest, 178, vista.height - 12, rest <= 3 ? "#c03a2a" : "#486888");
+}
+{ const drPrima36 = disegnaRissa; disegnaRissa = function(a, b){ drPrima36(a, b); rnDisegnaSopra(); }; }
+
+/* ---- tre avventori nel Bar de Nugoro, ognuno col suo modo di fare a botte ---- */
+(function(){
+  const b = MAPPE.barnuoro; if (!b) return;
+  const n0 = b.npc.find(n => n.nome === "Unu de su bar"); if (n0){ n0.rissaTipo = "normale"; n0.battute = ["Itte cazzu cherese coglione? Mi' che chiamo a cuginu meu."]; }
+  b.npc.push({ x:6, y:2, nome:"Bastianu Mannu", rissaTipo:"grosso", col:["#5a3a2a","#2b2b2b","#d8b090"],
+               battute:["Mi sono appena seduto.", "Se mi alzo, ti faccio pentire."] });
+  b.npc.push({ x:7, y:4, nome:"Tzicu Ampuddas", rissaTipo:"lanciatore", col:["#3a6a5a","#3a2a1c","#f0c8a0"],
+               battute:["Le bottiglie vuote le colleziono.", "Una a te, se vuoi."] });
+})();
 
 let LEPPA_PNG = null;
 function caricaLeppa(){
