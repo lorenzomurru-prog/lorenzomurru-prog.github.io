@@ -128,12 +128,12 @@
     </div>
     <div id="destra">
       <div id="tondi"><button id="btnB">B</button><button id="btnA">A</button></div>
-      <div id="bestia"><button id="btnC">BESTIA</button><button id="btnL">LEPPA</button></div>
+      <div id="bestia"><button id="btnC">BESTIA</button><button id="btnL">ARMI</button></div>
       <div id="mini"><button id="btnSelect">SELECT</button><button id="btnStart">START</button></div>
     </div>
   </div>
   <div id="tasti">
-    <b>Z</b> A &nbsp; <b>X</b> B &nbsp; <b>C</b> bestia &nbsp; <b>V</b> leppa &nbsp;
+    <b>Z</b> A &nbsp; <b>X</b> B &nbsp; <b>C</b> bestia &nbsp; <b>V</b> armi &nbsp;
     <b>spazio</b> start &nbsp; <b>frecce</b> movimento
   </div>
 </div>
@@ -3329,7 +3329,7 @@ function cambiaMappa(chiave, px_, py_, dir){
 }
 
 function tentaPasso(d){
-  if (G.muovendo || D || SC || R || MU || SL || MG || BUSM || G.scena !== "overworld") return;
+  if (G.muovendo || D || SC || R || MU || SL || MG || BUSM || ARMIM || G.scena !== "overworld") return;
   G.dir = d;
   const [dx, dy] = DIR[d];
   if (G.flag.super) distruggi(G.x + dx, G.y + dy);
@@ -4097,7 +4097,7 @@ function disegnaComboKO(){
 }
 
 function rispostaRissa(){ /* i turni ora si risolvono insieme */ }
-function rissaA(){ azioneRissa({ tipo:"colpo" }); }
+function rissaA(){ let a = armaInMano(); if (a === "fucile" && !(R.colpiFucile > 0 && (G.flag.cartucce || 0) > 0)){ a = G.flag.leppa ? "leppa" : "pugni"; G.flag.arma = a; R.msg2 = "Doppietta scarica: passi a " + NOME_ARMA[a].toLowerCase() + "."; } if (a === "fucile") return rissaFucile(); if (a === "leppa" && R.leppaInMano) return rissaL(); azioneRissa({ tipo:"colpo" }); }
 function rissaB(){ azioneRissa({ tipo:"paro" }); }
 function rissaC(){ azioneRissa({ tipo:"onda" }); }
 function rissaFucile(){
@@ -6563,6 +6563,7 @@ function nuovaPartita(){
    INPUT
    ============================================================ */
 function premi(d){
+  if (ARMIM && !D){ if (d === "su" || d === "giu"){ ARMIM.sel = (ARMIM.sel + (d === "su" ? ARMIM.voci.length - 1 : 1)) % ARMIM.voci.length; playSfx("cursore"); } return; }
   if (BUSM && !D){ if (d === "su" || d === "giu"){ BUSM.sel = (BUSM.sel + (d === "su" ? BUSM.voci.length - 1 : 1)) % BUSM.voci.length; playSfx("cursore"); } return; }
   if (MG){ mgFreccia(d); return; }
   if (NOME){ nomeTasto(d); return; }
@@ -6629,6 +6630,7 @@ function rilascia(d){ if (tastoTenuto === d) tastoTenuto = null; }
 
 function premiA(){
   audioInit();
+  if (ARMIM && !D){ armiConferma(); return; }
   if (BUSM && !D){ busConferma(); return; }
   if (G.scena === "titolo"){
     if (G.titoloFase === "press"){ G.titoloFase = "menu"; G.titoloVoce = 0; playSfx("conferma"); return; }
@@ -6715,6 +6717,7 @@ function battagliaA(){
 }
 
 function premiB(){
+  if (ARMIM && !D){ ARMIM = null; playSfx("annulla"); return; }
   if (BUSM && !D){ BUSM = null; playSfx("annulla"); return; }
   if (MG && MG.tipo === "bere" && MG.fase === "gioca"){ mgPassaTurno(); return; }
   if (MG){ MG = null; playSfx("annulla"); return; }
@@ -6742,8 +6745,10 @@ function premiStart(){
 function premiL(){
   audioInit();
   if (G.scena === "battaglia" && B && B.fase === "azione" && !B.msg){ muoviBattaglia("indietro"); return; }
-  if (R && !D){ rissaL(); return; }
+  if (ARMIM){ ARMIM = null; playSfx("annulla"); return; }
+  if (R && !D){ apriArmi(); return; }
   if (G.scena === "overworld" && !D && !SC){
+    apriArmi(); return;
     if (G.flag.fucile){
       if (!(G.flag.cartucce > 0)){ parla("Click. Niente cartucce: Ziu Larentu, a Nuoro, te le ricarica."); return; }
       if (G.spari.some(s => s.caccia)) return;
@@ -7640,8 +7645,8 @@ function disegnaOverworld(){
         }
       }
       /* 48 diviso 3 fa 16 esatti: il seguito si vede meglio */
-      { const sc = scheda(a.mostro), im = sc && bestiaAI(sc) ? (a.mostro === "grodde" ? spriteCreatura(sc, 2) : spriteMappa(sc)) : spriteCreatura(sc, 4 / 3);
-        if (im.width >= 24 && a.mostro === "grodde") ctx.drawImage(im, a.sx - 6, a.sy + 13 - im.height);
+      { const sc = scheda(a.mostro), im = sc && bestiaAI(sc) ? (a.mostro === "grodde" || a.mostro === "fogheddubiaittu" ? spriteCreatura(sc, 2) : spriteMappa(sc)) : spriteCreatura(sc, 4 / 3);
+        if (im.width >= 24 && (a.mostro === "grodde" || a.mostro === "fogheddubiaittu")) ctx.drawImage(im, a.sx - 6, a.sy + 13 - im.height);
         else if (im.width >= 24) disegnaCompagno(a, im);
         else ctx.drawImage(im, a.sx - 2, a.sy - 3); }
       return;
@@ -7728,6 +7733,7 @@ function disegnaOverworld(){
   disegnaExtra(camX, camY);
   if (!D && G.scena === "overworld") hud();
   disegnaBus();
+  disegnaArmi();
   if (G.transizione > 0){
     ctx.fillStyle = "rgba(0,0,0," + (G.transizione / 24) + ")";
     ctx.fillRect(0, 0, vista.width, vista.height);
@@ -8188,7 +8194,7 @@ function disegnaTitolo(){
   if (G.titoloFase === "press"){
     px(ctx, 80, 108, 80, 14, "rgba(20,17,14,.65)");
     if (Math.floor(G.tempo / 30) % 2 === 0) scrivi("PREMI START", 88, 112, "#ffffff");
-    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v64", 4, 148, "#ffffff");
+    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v65", 4, 148, "#ffffff");
     return;
   }
   const voci = esisteSalvataggio() ? ["CONTINUA", "NUOVA PARTITA"] : ["NUOVA PARTITA"];
@@ -9782,6 +9788,28 @@ setInterval(liberaPosto, 700);
 /* Bosa e' il paese dei mille colori: le case di Sa Costa prendono ognuna una tinta pastello */
 const PAESI_TINTE = { bosa:[0, 40, 160, 200, 280, 320, 100], alghero:[0, 20, 340] };
 const TINTE_CACHE = new Map();
+/* la tinta si fa pixel per pixel: il filtro del canvas su iPhone non c'e' e le case uscivano bianche */
+function tintaPixel(im, gradi){
+  const [c, g] = nuovaTela(im.width, im.height); g.drawImage(im, 0, 0);
+  const dati = g.getImageData(0, 0, im.width, im.height), d = dati.data;
+  for (let i = 0; i < d.length; i += 4){
+    if (!d[i + 3]) continue;
+    let r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2;
+    let h = 0, s = 0;
+    if (mx !== mn){
+      const q = mx - mn; s = l > 0.5 ? q / (2 - mx - mn) : q / (mx + mn);
+      h = mx === r ? (gg - b) / q + (gg < b ? 6 : 0) : mx === gg ? (b - r) / q + 2 : (r - gg) / q + 4; h /= 6;
+    }
+    h = (h + gradi / 360) % 1; s *= 0.8; const L = Math.min(1, l * 1.08);
+    const f = (p, q, t) => { t = (t + 1) % 1; return t < 1/6 ? p + (q - p) * 6 * t : t < 1/2 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
+    if (!s){ r = gg = b = L; } else { const q = L < 0.5 ? L * (1 + s) : L + s - L * s, p = 2 * L - q; r = f(p, q, h + 1/3); gg = f(p, q, h); b = f(p, q, h - 1/3); }
+    d[i] = r * 255; d[i + 1] = gg * 255; d[i + 2] = b * 255;
+  }
+  g.putImageData(dati, 0, 0);
+  c.tinta = true;
+  return c;
+}
 (function(){
   const originale = lzOggetti;
   lzOggetti = function(k){
@@ -9789,7 +9817,8 @@ const TINTE_CACHE = new Map();
     const tinte = PAESI_TINTE[k];
     if (!tinte) return r;
     const righe = MAPPE[k].righe;
-    return r.map(o => {
+    const out = r.map(o => {
+      if (o.im.tinta) return o;                                          /* gia' tinta: non si ritinge a ogni fotogramma */
       const rr = righe[o.base], cc = rr && rr[Math.floor(o.px / TS)];
       if ((cc !== "#" && cc !== "D") || o.im.width < 3 * TS) return o;
       const h = tinte[Math.floor(hash(o.px + 3, o.py + 7) * tinte.length) % tinte.length];
@@ -9797,12 +9826,13 @@ const TINTE_CACHE = new Map();
       const chiave = o.im; let per = TINTE_CACHE.get(chiave);
       if (!per){ per = {}; TINTE_CACHE.set(chiave, per); }
       if (!per[h]){
-        const [c, g] = nuovaTela(o.im.width, o.im.height);
-        g.filter = "hue-rotate(" + h + "deg) saturate(0.8) brightness(1.08)";
-        g.drawImage(o.im, 0, 0); per[h] = c;
+        if (o.im.complete === false || !o.im.width) return o;            /* immagine non ancora pronta: riprovo dopo */
+        per[h] = tintaPixel(o.im, h);
       }
       return Object.assign({}, o, { im: per[h] });
     });
+    out.hg = r.hg; out.fermata = r.fermata;                              /* i segni dei passaggi successivi restano */
+    return out;
   };
 })();
 /* Golfo Aranci: i locali veri al posto di quelli inventati */
@@ -10123,8 +10153,9 @@ const METEO = { tipo:"sereno", prossimo: Date.now() + 180000, parti:[] };
 function aggiornaMeteo(){
   if (Date.now() < METEO.prossimo) return;
   const r = Math.random();
-  METEO.tipo = r < 0.6 ? "sereno" : (r < 0.82 ? "maestrale" : "pioggia");
-  METEO.prossimo = Date.now() + (METEO.tipo === "sereno" ? 240000 : 150000);
+  /* dopo il maltempo torna sempre il sereno, e il maltempo dura un minuto o poco piu' */
+  METEO.tipo = METEO.tipo !== "sereno" ? "sereno" : (r < 0.55 ? "sereno" : (r < 0.8 ? "maestrale" : "pioggia"));
+  METEO.prossimo = Date.now() + (METEO.tipo === "sereno" ? 240000 + Math.random() * 120000 : 60000 + Math.random() * 30000);
   METEO.parti = [];
 }
 setInterval(aggiornaMeteo, 4000);
@@ -10174,7 +10205,7 @@ function disegnaMeteo(){
     scrivi(t, vista.width - w + 1, 24, METEO.tipo === "pioggia" ? "#8fb8e8" : "#c8b888");
   };
 })();
-function disegnaExtra(camX, camY){ disegnaPunti(camX, camY); disegnaMeteo(); }
+function disegnaExtra(camX, camY){ disegnaPunti(camX, camY); disegnaMeteo(); disegnaIconaBus(camX, camY); }
 
 /* --- le battaglie: i colpi super efficaci si sentono --- */
 function bannerBattaglia(testo, col){ if (B){ B.banner = { testo, col, t:0 }; } }
@@ -10691,6 +10722,134 @@ function versoVagante(v){
   disegnaCompagno = function(a, im){
     if (a.compagno || a.verso === undefined) return dcPrima(a, im);
     const salva = COMPAGNO_VERSO; COMPAGNO_VERSO = a.verso; dcPrima(a, im); COMPAGNO_VERSO = salva;
+  };
+}
+
+/* ---- fermate ARST che si vedono: palina blu con la corriera, pensilina con panchina, icona sopra l'autista ---- */
+let TELA_FERMATA = null;
+function telaFermata(){
+  if (TELA_FERMATA) return TELA_FERMATA;
+  const [t, g] = nuovaTela(30, 34);
+  /* pensilina: tetto blu, due montanti, vetro, panchina */
+  px(g, 0, 6, 22, 3, "#173a74"); px(g, 0, 6, 22, 1, "#3f74c8");
+  px(g, 1, 9, 2, 22, "#5a646e"); px(g, 19, 9, 2, 22, "#5a646e");
+  px(g, 3, 10, 16, 12, "rgba(170,215,235,0.55)"); px(g, 3, 10, 16, 1, "rgba(255,255,255,0.7)"); px(g, 4, 11, 1, 9, "rgba(255,255,255,0.5)");
+  px(g, 3, 24, 16, 2, "#8a5a32"); px(g, 4, 26, 1, 4, "#4a3020"); px(g, 17, 26, 1, 4, "#4a3020");
+  /* palina: palo grigio, cartello blu con la corriera bianca e la striscia gialla */
+  px(g, 25, 8, 2, 25, "#6e7880"); px(g, 25, 8, 1, 25, "#9aa4ac"); px(g, 23, 32, 6, 2, "#4a5258");
+  px(g, 21, 0, 9, 10, "#14306a"); px(g, 22, 1, 7, 8, "#1f4f9a"); px(g, 22, 7, 7, 1, "#f2c230");
+  px(g, 23, 2, 5, 4, "#ffffff"); px(g, 24, 3, 1, 1, "#1f4f9a"); px(g, 26, 3, 1, 1, "#1f4f9a"); px(g, 23, 6, 1, 1, "#2a2a2a"); px(g, 27, 6, 1, 1, "#2a2a2a");
+  TELA_FERMATA = t;
+  return t;
+}
+(function(){
+  const prima = lzOggetti;
+  lzOggetti = function(k){
+    const r = prima.apply(this, arguments);
+    if (r.fermata) return r;
+    const n = (MAPPE[k] && MAPPE[k].npc || []).find(q => q.arst);
+    if (n){
+      /* la pensilina va dal lato libero, cosi' non finisce dietro una casa */
+      const m = MAPPE[k], sx = cellaCammina(m, n.x - 1, n.y) && cellaCammina(m, n.x - 1, n.y - 1) ? -1 : 1;
+      r.push({ im: telaFermata(), px: sx < 0 ? n.x * TS - 22 : n.x * TS + 12, py: n.y * TS + 13 - 34, base: n.y - 0.01 });
+    }
+    r.fermata = true;
+    return r;
+  };
+})();
+function disegnaIconaBus(camX, camY){
+  if (G.scena !== "overworld" || M.interno || D || R) return;
+  const n = (M.npc || []).find(q => q.arst); if (!n) return;
+  const x = Math.round(n.x * TS - camX) + 3, y = Math.round(n.y * TS - camY) - 13 + Math.round(Math.sin(G.tempo / 12) * 1.5);
+  if (x < -12 || y < -12 || x > vista.width || y > vista.height) return;
+  px(ctx, x - 1, y - 1, 12, 9, "#14306a"); px(ctx, x, y, 10, 7, "#1f4f9a");
+  px(ctx, x + 1, y + 1, 8, 3, "#ffffff"); px(ctx, x + 2, y + 2, 1, 1, "#1f4f9a"); px(ctx, x + 4, y + 2, 1, 1, "#1f4f9a"); px(ctx, x + 6, y + 2, 1, 1, "#1f4f9a");
+  px(ctx, x + 1, y + 5, 8, 1, "#f2c230"); px(ctx, x + 1, y + 7, 2, 2, "#2a2a2a"); px(ctx, x + 7, y + 7, 2, 2, "#2a2a2a");
+}
+
+/* ---- ARMI: scegli cosa impugnare (pugni, leppa, fucile); in rissa A colpisce con l'arma in mano ---- */
+let ARMIM = null;
+function armiPossedute(){ const v = ["pugni"]; if (G.flag.leppa) v.push("leppa"); if (G.flag.fucile) v.push("fucile"); return v; }
+function armaInMano(){
+  const a = G.flag.arma, ok = armiPossedute();
+  return ok.includes(a) ? a : (ok.includes("leppa") ? "leppa" : "pugni");
+}
+const NOME_ARMA = { pugni:"Pugni", leppa:"Leppa", fucile:"Fucile" };
+function apriArmi(){
+  const voci = armiPossedute().map(a => ({ arma:a, testo:NOME_ARMA[a] + (a === "fucile" ? "  (" + (G.flag.cartucce || 0) + " cart.)" : "") }));
+  if (G.scena === "overworld" && !R && armaInMano() === "fucile") voci.unshift({ spara:true, testo:"Spara a caccia" });
+  ARMIM = { voci, sel: Math.max(0, voci.findIndex(v => v.arma === armaInMano())) };
+  playSfx("cursore");
+}
+function armiConferma(){
+  const v = ARMIM.voci[ARMIM.sel]; ARMIM = null;
+  if (v.spara){ sparaCaccia(); return; }
+  G.flag.arma = v.arma; playSfx("conferma");
+  aggiornaBtnArmi();
+  if (R){ R.msg = "Impugni: " + NOME_ARMA[v.arma] + "."; R.msg2 = ""; R.t = 0; }
+}
+function sparaCaccia(){
+  if (!(G.flag.cartucce > 0)){ parla("Click. Niente cartucce: Ziu Larentu, a Nuoro, te le ricarica."); return; }
+  if (G.spari.some(s => s.caccia)) return;
+  G.flag.cartucce--;
+  const [dx, dy] = DIR[G.dir];
+  G.spari.push({ tipo:"Piombo", x:G.x, y:G.y, dx, dy, t:0, vita:60, caccia:true });
+  playSfx("critico");
+  for (let i = 0; i < 3; i++) G.polvere.push({ x:G.x + dx, y:G.y + dy, t:i * 2 });
+}
+function aggiornaBtnArmi(){ const b = document.getElementById("btnL"); if (b) b.textContent = "ARMI"; }
+aggiornaBtnArmi();
+function disegnaArmi(){
+  if (!ARMIM) return;
+  const n = ARMIM.voci.length, w = 112, h = 18 + n * 12, x = vista.width - w - 6, y = R ? 20 : 24;
+  finestra(x, y, w, h);
+  scrivi("ARMI", x + 8, y + 5, "#486888");
+  ARMIM.voci.forEach((v, i) => {
+    if (i === ARMIM.sel) scrivi(">", x + 6, y + 16 + i * 12);
+    scrivi(v.testo, x + 14, y + 16 + i * 12);
+  });
+}
+function disegnaArmaInMano(){
+  if (!R || R.intro > 0) return;
+  const a = armaInMano(), t = "IN MANO: " + NOME_ARMA[a].toUpperCase(), w = t.length * 5 + 10;
+  px(ctx, 4, 40, w, 11, "rgba(20,24,30,0.75)");
+  scrivi(t, 9, 42, a === "fucile" ? "#f2c230" : a === "leppa" ? "#8fd0f0" : "#f0e8d8");
+}
+{ const drPrima = disegnaRissa; disegnaRissa = function(a, b){ drPrima(a, b); disegnaArmaInMano(); disegnaArmi(); }; }
+
+/* ---- mappa dell'isola: il Gennargentu innevato, col suo nome ---- */
+{ const tiPrima = telaIsola;
+  telaIsola = function(){
+    if (TELA_ISOLA && TELA_ISOLA.neve) return TELA_ISOLA;
+    const t = tiPrima(), g = t.getContext("2d");
+    const [cx, cy] = isolaXY([9.30, 40.02]);
+    /* calotta di neve irregolare, con canaloni scuri e il lato in ombra a sud-est */
+    for (let y = -9; y <= 8; y++) for (let x = -11; x <= 11; x++){
+      const ang = Math.atan2(y, x), bordo = 7 + Math.sin(ang * 5 + 1) * 1.6 + Math.sin(ang * 9) * 0.9 + (hash(cx + x, cy + y) - 0.5) * 1.6;
+      const d = Math.hypot(x / 1.2, y * 1.05);
+      if (d > bordo) continue;
+      const ombra = x + y > 2, canalone = d > 2.5 && Math.abs(Math.sin(ang * 6)) < 0.13;
+      let col = ombra ? "#c9d3de" : "#f2f6fa";
+      if (d < 2.2) col = "#ffffff";
+      if (canalone) col = ombra ? "#8e9aa8" : "#b6c2ce";
+      if (d > bordo - 1) col = ombra ? "#a4b0bd" : "#dfe6ee";
+      px(g, cx + x, cy + y, 1, 1, col);
+    }
+    /* due cime minori innevate: Bruncu Spina e Punta Paulinu */
+    [[-9, -6], [8, -8]].forEach(([ox, oy]) => { px(g, cx + ox, cy + oy, 3, 1, "#f2f6fa"); px(g, cx + ox - 1, cy + oy + 1, 5, 1, "#dfe6ee"); px(g, cx + ox + 1, cy + oy + 1, 3, 1, "#c9d3de"); });
+    /* il nome nel mare a ovest, con un filo fino alla cima */
+    const lx = 64, ly = cy + 12;
+    g.font = "bold 7px monospace";
+    g.fillStyle = "#14306a"; g.fillText("GENNARGENTU", lx + 1, ly + 1);
+    g.fillStyle = "#f4f8fc"; g.fillText("GENNARGENTU", lx, ly);
+    const sa = lx + 54, fine = cx - 6;
+    for (let x = sa; x < fine; x++){
+      const y = ly - 3 + Math.round((x - sa) / (fine - sa) * (cy - ly + 3));
+      const d = g.getImageData(x, y, 1, 1).data, mare = d[2] > d[1] + 20;
+      if (mare){ if (x % 2) px(g, x, y, 1, 1, "#f4f8fc"); } else px(g, x, y, 1, 1, "#14306a");
+    }
+    t.neve = true;
+    return t;
   };
 }
 
