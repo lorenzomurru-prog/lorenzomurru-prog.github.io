@@ -8213,7 +8213,7 @@ function disegnaTitolo(){
   if (G.titoloFase === "press"){
     px(ctx, 80, 108, 80, 14, "rgba(20,17,14,.65)");
     if (Math.floor(G.tempo / 30) % 2 === 0) scrivi("PREMI START", 88, 112, "#ffffff");
-    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v70", 4, 148, "#ffffff");
+    scrivi("LimeZu, OpenStreetMap", 108, 148, "#ffffff"); scrivi("2.0 v71", 4, 148, "#ffffff");
     return;
   }
   const voci = esisteSalvataggio() ? ["CONTINUA", "NUOVA PARTITA"] : ["NUOVA PARTITA"];
@@ -11861,6 +11861,45 @@ function cambiaOpzione(){
   else { OPZ_A[v] = !OPZ_A[v]; salvaOpzioni(); }
   playSfx("cursore");
 }
+
+/* ============================================================
+   42) BILANCIO DELLE BATTAGLIE TRA BESTIE
+   - le selvatiche crescono con le medaglie (prima restavano a livello 2-6 per tutto il gioco)
+   - chi attacca la tua bestia picchia meno se e' selvatico o di un allenatore:
+     cosi' la tua bestia regge 5-8 colpi e l'avversario va giu' in 2-4
+   - la bestia del capopalestra e' piu' robusta: e' il secondo tempo della sfida
+   ============================================================ */
+const BEST_DANNO = { selvatica:0.6, allenatore:0.65, capo:0.85 };
+const BEST_HP_CAPO = 2.2;
+function salitaSelvatiche(){ return Math.min(13, Math.round(1.5 * ((G.flag && G.flag.medaglie) || 0))); }
+function categoriaNemico(){
+  if (!B || !B.sfidante) return "selvatica";
+  return B.sfidante.capo ? "capo" : "allenatore";
+}
+const _avviaBattaglia42 = avviaBattaglia;
+avviaBattaglia = function(nemicoId, lv, sfidante){
+  if (!sfidante && (lv === undefined || lv === null || lv <= 9)){
+    if (lv === undefined || lv === null){
+      const id = nemicoId || specieCasuale();
+      nemicoId = id;
+      lv = id === "boemuliache" ? 9 : 2 + Math.floor(Math.random() * 5);
+    }
+    lv += salitaSelvatiche();
+  }
+  _avviaBattaglia42(nemicoId, lv, sfidante);
+  if (B && B.nemico && sfidante && sfidante.capo && !B.nemico.robusto){
+    B.nemico.maxHp = Math.round(B.nemico.maxHp * BEST_HP_CAPO);
+    B.nemico.hp = B.nemico.maxHp; B.hpVisN = B.nemico.maxHp; B.nemico.robusto = true;
+  }
+};
+const _calcolaDanno42 = calcolaDanno;
+calcolaDanno = function(att, dif, mossa){
+  const r = _calcolaDanno42(att, dif, mossa);
+  if (B && att === B.nemico && r.dmg > 0){
+    r.dmg = Math.max(1, Math.round(r.dmg * BEST_DANNO[categoriaNemico()]));
+  }
+  return r;
+};
 
 let LEPPA_PNG = null;
 function caricaLeppa(){
